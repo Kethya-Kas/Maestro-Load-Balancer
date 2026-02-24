@@ -1,0 +1,29 @@
+services:
+  nginx:
+    image: nginx:1.27-alpine
+    ports:
+      - "8080:80"
+    volumes:
+      - ./nginx/nginx.conf:/etc/nginx/nginx.conf:ro
+    depends_on:
+      - backend1
+      - backend2
+      - backend3
+
+  backend1:
+    build: ./backend
+    environment:
+      - NAME=backend1
+      - BASE_SLEEP_MS=0
+
+  backend2:
+    build: ./backend
+    environment:
+      - NAME=backend2
+      - BASE_SLEEP_MS=0
+
+  backend3:
+    build: ./backend
+    environment:
+      - NAME=backend3
+      - BASE_SLEEP_MS=50
