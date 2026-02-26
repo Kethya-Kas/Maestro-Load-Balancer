@@ -1,1 +1,3 @@
-module maestrogo 1.21
+module maestro
+
+go 1.21
