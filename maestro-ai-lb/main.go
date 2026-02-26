@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/csv"
+	"encoding/json"
 	"fmt"
 	"log"
 	"math/rand"
@@ -95,8 +96,8 @@ func (lb *LoadBalancer) AddBackend(name, urlStr string) error {
 		return err
 	}
 
-	lb.mu.Lock()
-	defer lb.mu.Unlock()
+	// lb.mu.Lock()
+	// defer lb.mu.Unlock()
 
 	lb.Backends[name] = &Backend{
 		Name: name,
@@ -253,6 +254,82 @@ func (lb *LoadBalancer) Close() {
 	}
 }
 
+// GET /stats
+func (lb *LoadBalancer) handleStats(w http.ResponseWriter, r *http.Request) {
+	lb.mu.RLock()
+	defer lb.mu.RUnlock()
+	json.NewEncoder(w).Encode(lb.Metrics)
+}
+
+// GET /decisions (Reads the last few lines of your CSV or current state)
+func (lb *LoadBalancer) handleDecisions(w http.ResponseWriter, r *http.Request) {
+	// For now, we'll return a simple message or the current backend list
+	w.Write([]byte("Recent AI decisions are logged to maestro_decisions.csv"))
+}
+
+// Backends CRUD (Create, Read, Update, Delete)
+func (lb *LoadBalancer) handleBackends(w http.ResponseWriter, r *http.Request) {
+	switch r.Method {
+	case http.MethodGet:
+		// READ: List all backends
+		lb.mu.RLock()
+		json.NewEncoder(w).Encode(lb.Backends)
+		lb.mu.RUnlock()
+
+	case http.MethodPost:
+		// CREATE: Add a new backend
+		var b struct{ Name, URL string }
+		if err := json.NewDecoder(r.Body).Decode(&b); err != nil {
+			http.Error(w, "Invalid JSON", 400)
+			return
+		}
+		lb.mu.Lock()
+		lb.AddBackend(b.Name, b.URL)
+		lb.mu.Unlock()
+		w.WriteHeader(http.StatusCreated)
+
+	case http.MethodPut:
+		// UPDATE: Update an existing backend's information
+		var b struct{ Name, URL string }
+		if err := json.NewDecoder(r.Body).Decode(&b); err != nil {
+			http.Error(w, "Invalid JSON", 400)
+			return
+		}
+		lb.mu.Lock()
+		if _, exists := lb.Backends[b.Name]; exists {
+			lb.AddBackend(b.Name, b.URL) // Overwrites existing entry
+			w.Write([]byte("Backend updated successfully"))
+		} else {
+			http.Error(w, "Backend not found", 404)
+		}
+		lb.mu.Unlock()
+
+	case http.MethodDelete:
+		// DELETE: Remove a backend via query param (e.g., /backends?name=a)
+		name := r.URL.Query().Get("name")
+		lb.mu.Lock()
+		if _, exists := lb.Backends[name]; exists {
+			delete(lb.Backends, name)
+			delete(lb.Metrics, name)
+			fmt.Printf("[Admin] 🗑️ Backend %s removed via API\n", name)
+			w.WriteHeader(http.StatusNoContent)
+		} else {
+			http.Error(w, "Backend not found", 404)
+		}
+		lb.mu.Unlock()
+
+	default:
+		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+	}
+}
+
+// GET /model/weights
+func (lb *LoadBalancer) handleWeights(w http.ResponseWriter, r *http.Request) {
+	// Currently, your model is fake, so we return dummy weights
+	weights := map[string]float64{"cpu": 200.0, "queue": 10.0, "mem": 50.0, "storage": 30.0}
+	json.NewEncoder(w).Encode(weights)
+}
+
 func main() {
 	fmt.Println("=== Maestro AI Load Balancer ===")
 	fmt.Println("Using XGBoost Model for Intelligent Routing\n")
@@ -277,6 +354,21 @@ func main() {
 
 	fmt.Println("\nStarting metrics simulation...")
 	lb.SimulateMetrics()
+
+	// 1. Create the API Multiplexer (The Router for Management)
+	apiMux := http.NewServeMux()
+	apiMux.HandleFunc("/stats", lb.handleStats)
+	apiMux.HandleFunc("/decisions", lb.handleDecisions)
+	apiMux.HandleFunc("/backends", lb.handleBackends)
+	apiMux.HandleFunc("/model/weights", lb.handleWeights)
+
+	// 2. Start the Management API in the background (Port 8081)
+	go func() {
+		fmt.Println("🛠️  Management API starting on :8081...")
+		if err := http.ListenAndServe(":8081", apiMux); err != nil {
+			log.Fatalf("Management API failed: %s", err)
+		}
+	}()
 
 	fmt.Println("\n🚀 Starting Maestro AI Load Balancer on :8080...")
 	fmt.Println("Send requests to: http://localhost:8080/")
