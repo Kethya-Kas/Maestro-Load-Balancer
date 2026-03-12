@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import Header from "@/components/layout/Header";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -17,8 +17,8 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { Plus, Trash2, RefreshCw } from "lucide-react";
-import { generateBackends } from "@/lib/mock-data";
-import type { Backend } from "@/lib/types";
+import { useLiveState } from "@/lib/ws-provider";
+import { api } from "@/lib/api";
 
 function MetricBar({ label, value }: { label: string; value: number }) {
   const pct = Math.min(value * 100, 100);
@@ -37,59 +37,36 @@ function MetricBar({ label, value }: { label: string; value: number }) {
 }
 
 export default function BackendsPage() {
-  const [backends, setBackends] = useState<Backend[]>([]);
+  const { data, connected } = useLiveState();
   const [newName, setNewName] = useState("");
   const [newUrl, setNewUrl] = useState("");
+  const [pending, setPending] = useState(false);
 
-  useEffect(() => {
-    setBackends(generateBackends());
-  }, []);
+  const backends = data?.backends ?? [];
 
-  useEffect(() => {
-    const interval = setInterval(() => {
-      setBackends((prev) => {
-        const fresh = generateBackends();
-        const customBackends = prev.filter(
-          (b) => !["a", "b", "c"].includes(b.name),
-        );
-        return [...fresh, ...customBackends];
-      });
-    }, 3000);
-    return () => clearInterval(interval);
-  }, []);
-
-  const addBackend = () => {
+  const addBackend = async () => {
     const name = newName.trim().toLowerCase();
     const url = newUrl.trim();
     if (!name || !url) return;
-    if (backends.some((b) => b.name === name)) return;
 
-    const newBackend: Backend = {
-      name,
-      url,
-      metrics: {
-        cpu: Math.random() * 0.3 + 0.1,
-        queueDepth: 0,
-        memory: Math.random() * 0.3 + 0.2,
-        storage: 0.4,
-        predictedLatency: 0,
-        lastUpdated: new Date().toISOString(),
-      },
-    };
-    newBackend.metrics.predictedLatency =
-      20 +
-      newBackend.metrics.cpu * 200 +
-      newBackend.metrics.queueDepth * 10 +
-      newBackend.metrics.memory * 50 +
-      newBackend.metrics.storage * 30;
-
-    setBackends((prev) => [...prev, newBackend]);
-    setNewName("");
-    setNewUrl("");
+    setPending(true);
+    try {
+      await api.addBackend(name, url);
+      setNewName("");
+      setNewUrl("");
+    } catch (err) {
+      console.error("failed to add backend:", err);
+    } finally {
+      setPending(false);
+    }
   };
 
-  const removeBackend = (name: string) => {
-    setBackends((prev) => prev.filter((b) => b.name !== name));
+  const removeBackend = async (name: string) => {
+    try {
+      await api.removeBackend(name);
+    } catch (err) {
+      console.error("failed to remove backend:", err);
+    }
   };
 
   return (
@@ -103,7 +80,6 @@ export default function BackendsPage() {
           </p>
         </div>
 
-        {/* Add Backend Form */}
         <Card>
           <CardHeader>
             <CardTitle className="text-base">Add Backend</CardTitle>
@@ -118,6 +94,7 @@ export default function BackendsPage() {
                   value={newName}
                   onChange={(e) => setNewName(e.target.value)}
                   className="w-32"
+                  disabled={!connected}
                 />
               </div>
               <div className="space-y-2">
@@ -128,26 +105,28 @@ export default function BackendsPage() {
                   value={newUrl}
                   onChange={(e) => setNewUrl(e.target.value)}
                   className="w-72"
+                  disabled={!connected}
                 />
               </div>
-              <Button onClick={addBackend} className="gap-1.5">
+              <Button onClick={addBackend} disabled={!connected || pending} className="gap-1.5">
                 <Plus className="h-4 w-4" />
-                Add
+                {pending ? "Adding..." : "Add"}
               </Button>
             </div>
           </CardContent>
         </Card>
 
-        {/* Backend Table */}
         <Card>
           <CardHeader className="flex flex-row items-center justify-between">
             <CardTitle className="text-base">
               Active Backends ({backends.length})
             </CardTitle>
-            <Badge variant="outline" className="gap-1">
-              <RefreshCw className="h-3 w-3 animate-spin" />
-              Live updating
-            </Badge>
+            {connected && (
+              <Badge variant="outline" className="gap-1">
+                <RefreshCw className="h-3 w-3 animate-spin" />
+                Live
+              </Badge>
+            )}
           </CardHeader>
           <CardContent className="p-0">
             <Table>
@@ -169,9 +148,7 @@ export default function BackendsPage() {
                   return (
                     <TableRow key={b.name}>
                       <TableCell className="font-semibold">{b.name.toUpperCase()}</TableCell>
-                      <TableCell className="font-mono text-xs text-muted-foreground">
-                        {b.url}
-                      </TableCell>
+                      <TableCell className="font-mono text-xs text-muted-foreground">{b.url}</TableCell>
                       <TableCell>
                         <Badge variant={healthy ? "default" : "destructive"}>
                           {healthy ? "Healthy" : "Stressed"}
@@ -183,9 +160,7 @@ export default function BackendsPage() {
                       <TableCell className="text-right font-mono text-sm">
                         {(b.metrics.memory * 100).toFixed(0)}%
                       </TableCell>
-                      <TableCell className="text-right font-mono text-sm">
-                        {b.metrics.queueDepth}
-                      </TableCell>
+                      <TableCell className="text-right font-mono text-sm">{b.metrics.queueDepth}</TableCell>
                       <TableCell className="text-right font-mono text-sm font-semibold">
                         {b.metrics.predictedLatency.toFixed(1)} ms
                       </TableCell>
@@ -195,6 +170,7 @@ export default function BackendsPage() {
                           size="icon"
                           className="h-8 w-8 text-muted-foreground hover:text-destructive"
                           onClick={() => removeBackend(b.name)}
+                          disabled={!connected}
                         >
                           <Trash2 className="h-4 w-4" />
                         </Button>
@@ -207,14 +183,13 @@ export default function BackendsPage() {
           </CardContent>
         </Card>
 
-        {/* Detailed Cards */}
         <div>
           <h3 className="mb-4 text-lg font-semibold">Detailed Metrics</h3>
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
             {backends.map((b) => {
               const healthy = b.metrics.cpu < 0.85 && b.metrics.memory < 0.85;
               return (
-                <Card key={`card-${b.name}`}>
+                <Card key={`detail-${b.name}`}>
                   <CardHeader className="flex flex-row items-center justify-between pb-2">
                     <CardTitle className="text-sm font-semibold">
                       Backend {b.name.toUpperCase()}
@@ -234,16 +209,12 @@ export default function BackendsPage() {
                     </div>
                     <div className="flex items-center justify-between text-xs">
                       <span className="text-muted-foreground">Storage</span>
-                      <span className="font-mono font-medium">
-                        {(b.metrics.storage * 100).toFixed(0)}%
-                      </span>
+                      <span className="font-mono font-medium">{(b.metrics.storage * 100).toFixed(0)}%</span>
                     </div>
                     <Separator />
                     <div className="flex items-center justify-between text-sm">
                       <span className="font-medium">Predicted Latency</span>
-                      <span className="font-mono font-bold">
-                        {b.metrics.predictedLatency.toFixed(1)} ms
-                      </span>
+                      <span className="font-mono font-bold">{b.metrics.predictedLatency.toFixed(1)} ms</span>
                     </div>
                   </CardContent>
                 </Card>

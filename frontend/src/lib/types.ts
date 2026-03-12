@@ -33,7 +33,12 @@ export interface ModelWeights {
 
 export interface LatencyDataPoint {
   time: string;
-  a: number;
-  b: number;
-  c: number;
+  [key: string]: string | number;
+}
+
+export interface LiveState {
+  backends: Backend[];
+  recentDecisions: RoutingDecision[];
+  totalRequests: number;
+  weights: ModelWeights;
 }

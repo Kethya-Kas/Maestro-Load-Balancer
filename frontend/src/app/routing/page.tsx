@@ -23,7 +23,8 @@ import {
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { ArrowUpDown, Search } from "lucide-react";
-import { generateDecisions } from "@/lib/mock-data";
+import { useLiveState } from "@/lib/ws-provider";
+import { api } from "@/lib/api";
 import type { RoutingDecision } from "@/lib/types";
 
 type SortField = "timestamp" | "backend" | "cpu" | "queueDepth" | "memory" | "predictedLatency";
@@ -36,25 +37,35 @@ const BACKEND_BADGE: Record<string, "default" | "secondary" | "outline"> = {
 };
 
 export default function RoutingPage() {
+  const { data } = useLiveState();
   const [decisions, setDecisions] = useState<RoutingDecision[]>([]);
   const [search, setSearch] = useState("");
   const [backendFilter, setBackendFilter] = useState<string>("all");
   const [sortField, setSortField] = useState<SortField>("timestamp");
   const [sortDir, setSortDir] = useState<SortDir>("desc");
+  const [loaded, setLoaded] = useState(false);
 
+  // Load full history from REST on mount.
   useEffect(() => {
-    setDecisions(generateDecisions(100));
+    api.listDecisions(500).then((d) => {
+      setDecisions(d);
+      setLoaded(true);
+    }).catch(() => setLoaded(true));
   }, []);
 
+  // Merge new decisions from WebSocket.
   useEffect(() => {
-    const interval = setInterval(() => {
-      setDecisions((prev) => {
-        const newBatch = generateDecisions(1);
-        return [...newBatch, ...prev].slice(0, 200);
-      });
-    }, 3000);
-    return () => clearInterval(interval);
-  }, []);
+    if (!data?.recentDecisions.length || !loaded) return;
+
+    setDecisions((prev) => {
+      const existing = new Set(prev.map((d) => `${d.timestamp}-${d.backend}`));
+      const fresh = data.recentDecisions.filter(
+        (d) => !existing.has(`${d.timestamp}-${d.backend}`),
+      );
+      if (!fresh.length) return prev;
+      return [...fresh, ...prev].slice(0, 500);
+    });
+  }, [data?.recentDecisions, loaded]);
 
   const toggleSort = (field: SortField) => {
     if (sortField === field) {
@@ -82,7 +93,7 @@ export default function RoutingPage() {
       );
     }
 
-    result.sort((a, b) => {
+    result = [...result].sort((a, b) => {
       const va = a[sortField];
       const vb = b[sortField];
       if (typeof va === "string" && typeof vb === "string") {
@@ -115,11 +126,10 @@ export default function RoutingPage() {
         <div>
           <h2 className="text-2xl font-bold tracking-tight">Routing Log</h2>
           <p className="text-sm text-muted-foreground">
-            Full history of AI routing decisions. New entries appear automatically.
+            Full history of AI routing decisions. New entries stream in via WebSocket.
           </p>
         </div>
 
-        {/* Filters */}
         <div className="flex flex-wrap items-center gap-3">
           <div className="relative w-64">
             <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
@@ -146,7 +156,6 @@ export default function RoutingPage() {
           </span>
         </div>
 
-        {/* Table */}
         <Card>
           <CardHeader className="pb-0">
             <CardTitle className="text-base">Decision History</CardTitle>
@@ -169,7 +178,7 @@ export default function RoutingPage() {
                   {filtered.map((d, i) => {
                     const time = new Date(d.timestamp * 1000);
                     return (
-                      <TableRow key={`${d.timestamp}-${i}`}>
+                      <TableRow key={`${d.timestamp}-${d.backend}-${i}`}>
                         <TableCell className="font-mono text-xs text-muted-foreground">
                           {time.toLocaleString()}
                         </TableCell>
