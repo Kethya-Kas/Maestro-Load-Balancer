@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
 import "./globals.css";
 import Sidebar from "@/components/layout/Sidebar";
+import { WSProvider } from "@/lib/ws-provider";
 
 const geistSans = Geist({
   variable: "--font-geist-sans",
@@ -25,13 +26,11 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="en">
-      <body
-        className={`${geistSans.variable} ${geistMono.variable} font-sans antialiased`}
-      >
-        <Sidebar />
-        <div className="pl-60">
-          {children}
-        </div>
+      <body className={`${geistSans.variable} ${geistMono.variable} font-sans antialiased`}>
+        <WSProvider>
+          <Sidebar />
+          <div className="pl-60">{children}</div>
+        </WSProvider>
       </body>
     </html>
   );

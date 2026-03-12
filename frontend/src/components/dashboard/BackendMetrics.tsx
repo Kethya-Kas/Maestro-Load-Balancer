@@ -13,17 +13,20 @@ import {
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import type { LatencyDataPoint } from "@/lib/types";
 
-const COLORS: Record<string, string> = {
-  a: "hsl(221, 83%, 53%)",
-  b: "hsl(142, 71%, 45%)",
-  c: "hsl(38, 92%, 50%)",
-};
+const PALETTE = [
+  "hsl(221, 83%, 53%)",
+  "hsl(142, 71%, 45%)",
+  "hsl(38, 92%, 50%)",
+  "hsl(340, 82%, 52%)",
+  "hsl(262, 83%, 58%)",
+];
 
 interface BackendMetricsProps {
   data: LatencyDataPoint[];
+  backendNames: string[];
 }
 
-export default function BackendMetrics({ data }: BackendMetricsProps) {
+export default function BackendMetrics({ data, backendNames }: BackendMetricsProps) {
   return (
     <Card className="col-span-full">
       <CardHeader>
@@ -53,13 +56,13 @@ export default function BackendMetrics({ data }: BackendMetricsProps) {
                 }}
               />
               <Legend />
-              {Object.entries(COLORS).map(([key, color]) => (
+              {backendNames.map((name, i) => (
                 <Line
-                  key={key}
+                  key={name}
                   type="monotone"
-                  dataKey={key}
-                  name={`Backend ${key.toUpperCase()}`}
-                  stroke={color}
+                  dataKey={name}
+                  name={`Backend ${name.toUpperCase()}`}
+                  stroke={PALETTE[i % PALETTE.length]}
                   strokeWidth={2}
                   dot={false}
                   activeDot={{ r: 4 }}
