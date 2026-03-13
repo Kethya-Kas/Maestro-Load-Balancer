@@ -40,6 +40,7 @@ type Decision struct {
 	Memory           float64 `json:"memory"`
 	Storage          float64 `json:"storage"`
 	PredictedLatency float64 `json:"predictedLatency"`
+	ActualLatencyMs  float64 `json:"actualLatencyMs"` // set after request completes (0 = not yet)
 }
 
 type Weights struct {
@@ -93,7 +94,7 @@ func NewBalancer() *Balancer {
 	b.csvWriter = csv.NewWriter(f)
 	b.csvWriter.Write([]string{
 		"timestamp", "backend", "cpu", "queue_depth",
-		"memory", "storage", "predicted_latency",
+		"memory", "storage", "predicted_latency", "actual_latency_ms",
 	})
 	b.csvWriter.Flush()
 
@@ -179,20 +180,7 @@ func (b *Balancer) choose() *Backend {
 		b.decisions = b.decisions[len(b.decisions)-maxDecisionHistory:]
 	}
 	b.requests.Add(1)
-
-	if b.csvWriter != nil {
-		b.csvWriter.Write([]string{
-			fmt.Sprintf("%d", d.Timestamp),
-			d.Backend,
-			fmt.Sprintf("%.4f", d.CPU),
-			fmt.Sprintf("%.0f", d.QueueDepth),
-			fmt.Sprintf("%.4f", d.Memory),
-			fmt.Sprintf("%.4f", d.Storage),
-			fmt.Sprintf("%.2f", d.PredictedLatency),
-		})
-		b.csvWriter.Flush()
-	}
-
+	// CSV row written in ServeHTTP after we have actual_latency_ms
 	return best
 }
 
@@ -280,10 +268,29 @@ func (b *Balancer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	start := time.Now()
 	proxy.ServeHTTP(w, r)
+	actualMs := time.Since(start).Seconds() * 1000
 
 	b.mu.Lock()
 	if m := b.metrics[backend.Name]; m != nil {
 		m.QueueDepth = math.Max(0, m.QueueDepth-1)
+	}
+	// Update last decision with actual latency and write CSV row
+	if n := len(b.decisions); n > 0 {
+		b.decisions[n-1].ActualLatencyMs = actualMs
+		if b.csvWriter != nil {
+			d := &b.decisions[n-1]
+			b.csvWriter.Write([]string{
+				fmt.Sprintf("%d", d.Timestamp),
+				d.Backend,
+				fmt.Sprintf("%.4f", d.CPU),
+				fmt.Sprintf("%.0f", d.QueueDepth),
+				fmt.Sprintf("%.4f", d.Memory),
+				fmt.Sprintf("%.4f", d.Storage),
+				fmt.Sprintf("%.2f", d.PredictedLatency),
+				fmt.Sprintf("%.2f", d.ActualLatencyMs),
+			})
+			b.csvWriter.Flush()
+		}
 	}
 	b.mu.Unlock()
 
