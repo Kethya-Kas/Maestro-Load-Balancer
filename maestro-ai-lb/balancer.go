@@ -1,11 +1,12 @@
 package main
 
 import (
+	"bytes"
 	"encoding/csv"
+	"encoding/json"
 	"fmt"
 	"log"
 	"math"
-	"math/rand"
 	"net/http"
 	"net/http/httputil"
 	"net/url"
@@ -18,9 +19,10 @@ import (
 const maxDecisionHistory = 500
 
 type Backend struct {
-	Name string   `json:"name"`
-	URL  *url.URL `json:"-"`
-	Addr string   `json:"url"`
+	Name       string   `json:"name"`
+	URL        *url.URL `json:"-"`
+	Addr       string   `json:"url"`
+	MetricsURL string   `json:"metricsUrl"`
 }
 
 type BackendMetrics struct {
@@ -40,7 +42,8 @@ type Decision struct {
 	Memory           float64 `json:"memory"`
 	Storage          float64 `json:"storage"`
 	PredictedLatency float64 `json:"predictedLatency"`
-	ActualLatencyMs  float64 `json:"actualLatencyMs"` // set after request completes (0 = not yet)
+	ActualLatencyMs  float64 `json:"actualLatencyMs"`
+	Mode             string  `json:"mode"`
 }
 
 type Weights struct {
@@ -66,23 +69,34 @@ var DefaultWeights = Weights{
 }
 
 type Balancer struct {
-	mu        sync.RWMutex
-	backends  map[string]*Backend
-	metrics   map[string]*BackendMetrics
-	weights   Weights
-	decisions []Decision
-	requests  atomic.Int64
+	mu          sync.RWMutex
+	backends    map[string]*Backend
+	backendKeys []string // ordered list for stable round-robin
+	metrics     map[string]*BackendMetrics
+	weights     Weights
+	decisions   []Decision
+	requests    atomic.Int64
+	rrIndex     atomic.Int64
+	mode        string // "round-robin" | "ai"
+	sidecarURL  string
 
 	csvFile   *os.File
 	csvWriter *csv.Writer
 }
 
 func NewBalancer() *Balancer {
+	sidecarURL := os.Getenv("SIDECAR_URL")
+	if sidecarURL == "" {
+		sidecarURL = "http://localhost:8090"
+	}
+
 	b := &Balancer{
-		backends:  make(map[string]*Backend),
-		metrics:   make(map[string]*BackendMetrics),
-		weights:   DefaultWeights,
-		decisions: make([]Decision, 0, maxDecisionHistory),
+		backends:   make(map[string]*Backend),
+		metrics:    make(map[string]*BackendMetrics),
+		weights:    DefaultWeights,
+		decisions:  make([]Decision, 0, maxDecisionHistory),
+		mode:       "round-robin",
+		sidecarURL: sidecarURL,
 	}
 
 	f, err := os.Create("maestro_decisions.csv")
@@ -94,16 +108,49 @@ func NewBalancer() *Balancer {
 	b.csvWriter = csv.NewWriter(f)
 	b.csvWriter.Write([]string{
 		"timestamp", "backend", "cpu", "queue_depth",
-		"memory", "storage", "predicted_latency", "actual_latency_ms",
+		"memory", "storage", "predicted_latency", "actual_latency_ms", "mode",
 	})
 	b.csvWriter.Flush()
 
 	return b
 }
 
-func (b *Balancer) predict(cpu, queue, mem, stor float64) float64 {
+func (b *Balancer) scoreBackend(cpu, queue, mem, stor float64) float64 {
 	w := b.weights
 	return w.Base + cpu*w.CPUFactor + queue*w.QueueFactor + mem*w.MemoryFactor + stor*w.StorageFactor
+}
+
+// predictLatency returns the predicted latency via ONNX → HTTP sidecar → local scoring (in that order).
+func (b *Balancer) predictLatency(m *BackendMetrics) float64 {
+	// Phase B: native ONNX (compiled with -tags onnx and USE_ONNX=true)
+	if useONNX() {
+		if lat, err := predictONNX(m.CPU, m.QueueDepth, m.Memory, m.Storage); err == nil {
+			return lat
+		}
+	}
+
+	// Phase A: HTTP sidecar
+	type predictReq struct {
+		CPU        float64 `json:"cpu"`
+		QueueDepth float64 `json:"queue_depth"`
+		Memory     float64 `json:"memory"`
+		Storage    float64 `json:"storage"`
+	}
+	body, _ := json.Marshal(predictReq{m.CPU, m.QueueDepth, m.Memory, m.Storage})
+	client := &http.Client{Timeout: 50 * time.Millisecond}
+	resp, err := client.Post(b.sidecarURL+"/predict", "application/json", bytes.NewReader(body))
+	if err == nil {
+		defer resp.Body.Close()
+		var result struct {
+			PredictedLatency float64 `json:"predicted_latency"`
+		}
+		if json.NewDecoder(resp.Body).Decode(&result) == nil {
+			return result.PredictedLatency
+		}
+	}
+
+	// Fallback: local linear scoring
+	return b.scoreBackend(m.CPU, m.QueueDepth, m.Memory, m.Storage)
 }
 
 func (b *Balancer) AddBackend(name, rawURL string) error {
@@ -111,18 +158,15 @@ func (b *Balancer) AddBackend(name, rawURL string) error {
 	if err != nil {
 		return fmt.Errorf("bad url %q: %w", rawURL, err)
 	}
+	metricsURL := rawURL + "/sys-metrics"
 
 	b.mu.Lock()
 	defer b.mu.Unlock()
 
-	b.backends[name] = &Backend{Name: name, URL: u, Addr: rawURL}
-	b.metrics[name] = &BackendMetrics{
-		CPU:         rand.Float64()*0.3 + 0.1,
-		Memory:      rand.Float64()*0.3 + 0.2,
-		Storage:     0.4,
-		LastUpdated: time.Now(),
-	}
-	log.Printf("added backend %s -> %s", name, rawURL)
+	b.backends[name] = &Backend{Name: name, URL: u, Addr: rawURL, MetricsURL: metricsURL}
+	b.metrics[name] = &BackendMetrics{LastUpdated: time.Now()}
+	b.backendKeys = append(b.backendKeys, name)
+	log.Printf("added backend %s -> %s (metrics: %s)", name, rawURL, metricsURL)
 	return nil
 }
 
@@ -135,53 +179,121 @@ func (b *Balancer) RemoveBackend(name string) bool {
 	}
 	delete(b.backends, name)
 	delete(b.metrics, name)
+	for i, k := range b.backendKeys {
+		if k == name {
+			b.backendKeys = append(b.backendKeys[:i], b.backendKeys[i+1:]...)
+			break
+		}
+	}
 	log.Printf("removed backend %s", name)
 	return true
 }
 
-func (b *Balancer) choose() *Backend {
-	b.mu.Lock()
-	defer b.mu.Unlock()
+// chooseRR selects the next backend in deterministic round-robin order.
+func (b *Balancer) chooseRR() (*Backend, *BackendMetrics) {
+	b.mu.RLock()
+	defer b.mu.RUnlock()
 
-	if len(b.backends) == 0 {
-		return nil
+	n := int64(len(b.backendKeys))
+	if n == 0 {
+		return nil, nil
+	}
+	idx := b.rrIndex.Add(1) % n
+	name := b.backendKeys[idx]
+	m := *b.metrics[name]
+	m.PredictedLatency = b.scoreBackend(m.CPU, m.QueueDepth, m.Memory, m.Storage)
+	return b.backends[name], &m
+}
+
+// chooseAI picks the backend with the lowest predicted latency.
+// Takes a metrics snapshot before releasing the lock to avoid holding it
+// across potentially slow sidecar HTTP calls.
+func (b *Balancer) chooseAI() (*Backend, *BackendMetrics) {
+	b.mu.RLock()
+	type snap struct {
+		be *Backend
+		m  BackendMetrics
+	}
+	snaps := make([]snap, 0, len(b.backends))
+	for name, be := range b.backends {
+		snaps = append(snaps, snap{be, *b.metrics[name]})
+	}
+	b.mu.RUnlock()
+
+	if len(snaps) == 0 {
+		return nil, nil
 	}
 
 	var best *Backend
+	var bestMetrics *BackendMetrics
 	bestLatency := math.MaxFloat64
-
-	for name, be := range b.backends {
-		m := b.metrics[name]
-		lat := b.predict(m.CPU, m.QueueDepth, m.Memory, m.Storage)
-		m.PredictedLatency = lat
-
+	for i := range snaps {
+		lat := b.predictLatency(&snaps[i].m)
+		snaps[i].m.PredictedLatency = lat
 		if lat < bestLatency {
 			bestLatency = lat
-			best = be
+			best = snaps[i].be
+			bestMetrics = &snaps[i].m
 		}
 	}
+	return best, bestMetrics
+}
 
-	if best == nil {
-		return nil
+// choose selects a backend per the current mode and returns a partial Decision
+// (ActualLatencyMs is zero; call logDecision after the proxied request completes).
+func (b *Balancer) choose() (*Backend, *Decision) {
+	b.mu.RLock()
+	currentMode := b.mode
+	b.mu.RUnlock()
+
+	var be *Backend
+	var m *BackendMetrics
+	switch currentMode {
+	case "ai":
+		be, m = b.chooseAI()
+	default:
+		be, m = b.chooseRR()
+	}
+	if be == nil {
+		return nil, nil
 	}
 
-	m := b.metrics[best.Name]
-	d := Decision{
+	b.requests.Add(1)
+	return be, &Decision{
 		Timestamp:        time.Now().Unix(),
-		Backend:          best.Name,
+		Backend:          be.Name,
 		CPU:              m.CPU,
 		QueueDepth:       m.QueueDepth,
 		Memory:           m.Memory,
 		Storage:          m.Storage,
-		PredictedLatency: bestLatency,
+		PredictedLatency: m.PredictedLatency,
+		Mode:             currentMode,
 	}
-	b.decisions = append(b.decisions, d)
+}
+
+// logDecision records the completed decision with real latency to history and CSV.
+func (b *Balancer) logDecision(d *Decision, actualLatencyMs float64) {
+	d.ActualLatencyMs = actualLatencyMs
+	b.mu.Lock()
+	b.decisions = append(b.decisions, *d)
 	if len(b.decisions) > maxDecisionHistory {
 		b.decisions = b.decisions[len(b.decisions)-maxDecisionHistory:]
 	}
-	b.requests.Add(1)
-	// CSV row written in ServeHTTP after we have actual_latency_ms
-	return best
+	if b.csvWriter != nil {
+		b.csvWriter.Write([]string{
+			fmt.Sprintf("%d", d.Timestamp),
+			d.Backend,
+			fmt.Sprintf("%.4f", d.CPU),
+			fmt.Sprintf("%.0f", d.QueueDepth),
+			fmt.Sprintf("%.4f", d.Memory),
+			fmt.Sprintf("%.4f", d.Storage),
+			fmt.Sprintf("%.2f", d.PredictedLatency),
+			fmt.Sprintf("%.2f", d.ActualLatencyMs),
+			d.Mode,
+		})
+		b.csvWriter.Flush()
+	}
+	b.mu.Unlock()
 }
 
 func (b *Balancer) ListBackends() []BackendView {
@@ -191,7 +303,7 @@ func (b *Balancer) ListBackends() []BackendView {
 	out := make([]BackendView, 0, len(b.backends))
 	for name, be := range b.backends {
 		m := *b.metrics[name]
-		m.PredictedLatency = b.predict(m.CPU, m.QueueDepth, m.Memory, m.Storage)
+		m.PredictedLatency = b.scoreBackend(m.CPU, m.QueueDepth, m.Memory, m.Storage)
 		out = append(out, BackendView{Name: be.Name, URL: be.Addr, Metrics: m})
 	}
 	return out
@@ -231,26 +343,71 @@ func (b *Balancer) SetWeights(w Weights) {
 		w.Base, w.CPUFactor, w.QueueFactor, w.MemoryFactor, w.StorageFactor)
 }
 
-func (b *Balancer) StartMetricsSimulation() {
+func (b *Balancer) GetMode() string {
+	b.mu.RLock()
+	defer b.mu.RUnlock()
+	return b.mode
+}
+
+func (b *Balancer) SetMode(mode string) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.mode = mode
+	log.Printf("balancer mode switched to: %s", mode)
+}
+
+func (b *Balancer) StartMetricsPoller() {
 	go func() {
-		tick := time.NewTicker(5 * time.Second)
+		tick := time.NewTicker(3 * time.Second)
 		defer tick.Stop()
 		for range tick.C {
-			b.mu.Lock()
-			for _, m := range b.metrics {
-				m.CPU = clamp(m.CPU+(rand.Float64()-0.5)*0.1, 0.05, 0.95)
-				m.Memory = clamp(m.Memory+(rand.Float64()-0.5)*0.05, 0.1, 0.85)
-				m.QueueDepth = float64(rand.Intn(10))
-				m.LastUpdated = time.Now()
+			b.mu.RLock()
+			snapshot := make(map[string]string, len(b.backends))
+			for name, be := range b.backends {
+				snapshot[name] = be.MetricsURL
 			}
-			b.mu.Unlock()
+			b.mu.RUnlock()
+			for name, metricsURL := range snapshot {
+				go b.pollBackendMetrics(name, metricsURL)
+			}
 		}
 	}()
 }
 
+func (b *Balancer) pollBackendMetrics(name, metricsURL string) {
+	client := &http.Client{Timeout: 2 * time.Second}
+	resp, err := client.Get(metricsURL)
+	if err != nil {
+		log.Printf("metrics poll failed for %s: %v", name, err)
+		return
+	}
+	defer resp.Body.Close()
+
+	var raw struct {
+		CPU        float64 `json:"cpu"`
+		Memory     float64 `json:"memory"`
+		QueueDepth float64 `json:"queue_depth"`
+		Storage    float64 `json:"storage"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&raw); err != nil {
+		log.Printf("metrics decode failed for %s: %v", name, err)
+		return
+	}
+
+	b.mu.Lock()
+	if m, ok := b.metrics[name]; ok {
+		m.CPU = raw.CPU
+		m.Memory = raw.Memory
+		m.QueueDepth = raw.QueueDepth
+		m.Storage = raw.Storage
+		m.LastUpdated = time.Now()
+	}
+	b.mu.Unlock()
+}
+
 // ServeHTTP is the reverse proxy handler for non-API traffic.
 func (b *Balancer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	backend := b.choose()
+	backend, decision := b.choose()
 	if backend == nil {
 		http.Error(w, "no backends available", http.StatusServiceUnavailable)
 		return
@@ -268,33 +425,19 @@ func (b *Balancer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	start := time.Now()
 	proxy.ServeHTTP(w, r)
-	actualMs := time.Since(start).Seconds() * 1000
+	elapsed := time.Since(start)
 
 	b.mu.Lock()
 	if m := b.metrics[backend.Name]; m != nil {
 		m.QueueDepth = math.Max(0, m.QueueDepth-1)
 	}
-	// Update last decision with actual latency and write CSV row
-	if n := len(b.decisions); n > 0 {
-		b.decisions[n-1].ActualLatencyMs = actualMs
-		if b.csvWriter != nil {
-			d := &b.decisions[n-1]
-			b.csvWriter.Write([]string{
-				fmt.Sprintf("%d", d.Timestamp),
-				d.Backend,
-				fmt.Sprintf("%.4f", d.CPU),
-				fmt.Sprintf("%.0f", d.QueueDepth),
-				fmt.Sprintf("%.4f", d.Memory),
-				fmt.Sprintf("%.4f", d.Storage),
-				fmt.Sprintf("%.2f", d.PredictedLatency),
-				fmt.Sprintf("%.2f", d.ActualLatencyMs),
-			})
-			b.csvWriter.Flush()
-		}
-	}
 	b.mu.Unlock()
 
-	log.Printf("%s %s -> %s (%v)", r.Method, r.URL.Path, backend.Name, time.Since(start))
+	actualMs := float64(elapsed.Milliseconds())
+	if decision != nil {
+		b.logDecision(decision, actualMs)
+	}
+	log.Printf("%s %s -> %s (%.1fms, mode=%s)", r.Method, r.URL.Path, backend.Name, actualMs, decision.Mode)
 }
 
 func (b *Balancer) Close() {

@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"log"
 	"net/http"
+	"os"
+	"strings"
 	"time"
 )
 
@@ -11,17 +13,32 @@ func main() {
 	bal := NewBalancer()
 	defer bal.Close()
 
-	for name, addr := range map[string]string{
-		"a": "http://localhost:9001",
-		"b": "http://localhost:9002",
-		"c": "http://localhost:9003",
-	} {
-		if err := bal.AddBackend(name, addr); err != nil {
-			log.Fatalf("failed to register backend %s: %v", name, err)
+	// Support BACKENDS env var: "name1=url1,name2=url2,..."
+	// Falls back to hard-coded localhost addresses for local dev.
+	backendsEnv := os.Getenv("BACKENDS")
+	if backendsEnv != "" {
+		for _, entry := range strings.Split(backendsEnv, ",") {
+			parts := strings.SplitN(strings.TrimSpace(entry), "=", 2)
+			if len(parts) != 2 {
+				log.Fatalf("invalid BACKENDS entry %q (want name=url)", entry)
+			}
+			if err := bal.AddBackend(parts[0], parts[1]); err != nil {
+				log.Fatalf("failed to register backend %s: %v", parts[0], err)
+			}
+		}
+	} else {
+		for name, addr := range map[string]string{
+			"backend1": "http://localhost:9001",
+			"backend2": "http://localhost:9002",
+			"backend3": "http://localhost:9003",
+		} {
+			if err := bal.AddBackend(name, addr); err != nil {
+				log.Fatalf("failed to register backend %s: %v", name, err)
+			}
 		}
 	}
 
-	bal.StartMetricsSimulation()
+	bal.StartMetricsPoller()
 
 	hub := NewHub()
 	h := NewHandlers(bal, hub)
@@ -36,6 +53,7 @@ func main() {
 				RecentDecisions: bal.RecentDecisions(30),
 				TotalRequests:   bal.TotalRequests(),
 				Weights:         bal.GetWeights(),
+				Mode:            bal.GetMode(),
 			}
 			data, err := json.Marshal(msg)
 			if err != nil {
@@ -54,6 +72,8 @@ func main() {
 	mux.HandleFunc("GET /api/stats", h.GetStats)
 	mux.HandleFunc("GET /api/model/weights", h.GetWeights)
 	mux.HandleFunc("PUT /api/model/weights", h.UpdateWeights)
+	mux.HandleFunc("GET /api/mode", h.GetMode)
+	mux.HandleFunc("PUT /api/mode", h.SetMode)
 	mux.HandleFunc("/ws", h.HandleWebSocket)
 
 	// Everything else goes through the AI-routed reverse proxy.

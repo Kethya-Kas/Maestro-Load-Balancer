@@ -17,6 +17,7 @@ type StateMessage struct {
 	RecentDecisions []Decision    `json:"recentDecisions"`
 	TotalRequests   int64         `json:"totalRequests"`
 	Weights         Weights       `json:"weights"`
+	Mode            string        `json:"mode"`
 }
 
 // --- WebSocket hub ---
@@ -156,6 +157,26 @@ func (h *Handlers) UpdateWeights(w http.ResponseWriter, r *http.Request) {
 	}
 	h.bal.SetWeights(incoming)
 	writeJSON(w, http.StatusOK, h.bal.GetWeights())
+}
+
+func (h *Handlers) GetMode(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, http.StatusOK, map[string]string{"mode": h.bal.GetMode()})
+}
+
+func (h *Handlers) SetMode(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Mode string `json:"mode"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid request body"})
+		return
+	}
+	if body.Mode != "round-robin" && body.Mode != "ai" {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "mode must be 'round-robin' or 'ai'"})
+		return
+	}
+	h.bal.SetMode(body.Mode)
+	writeJSON(w, http.StatusOK, map[string]string{"mode": body.Mode})
 }
 
 func (h *Handlers) HandleWebSocket(w http.ResponseWriter, r *http.Request) {

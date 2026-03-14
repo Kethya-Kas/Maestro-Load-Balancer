@@ -21,6 +21,8 @@ export interface RoutingDecision {
   memory: number;
   storage: number;
   predictedLatency: number;
+  actualLatencyMs: number;
+  mode: string;
 }
 
 export interface ModelWeights {
@@ -41,4 +43,43 @@ export interface LiveState {
   recentDecisions: RoutingDecision[];
   totalRequests: number;
   weights: ModelWeights;
+  mode: string;
+}
+
+export interface SidecarStatus {
+  champion_exists: boolean;
+  champion_rmse: number | null;
+  last_train: number | null;
+  last_drift_check: number | null;
+  last_psi: number | null;
+  onnx_champion_exists: boolean;
+  psi_threshold: number;
+  drift_window: number;
+  min_rows: number;
+}
+
+export interface DriftResult {
+  psi: number | null;
+  mae_diagnostic: number | null;
+  threshold: number;
+  drifting: boolean;
+  window: number;
+  reference_rows: number | null;
+  recent_rows: number | null;
+}
+
+export interface RetrainEvent {
+  timestamp: number;
+  kind: string;
+  trigger: "auto" | "manual";
+  promoted: boolean;
+  candidate_rmse: number;
+  champion_rmse: number | null;
+}
+
+export interface RetrainHistory {
+  events: RetrainEvent[];
+  total_retrains: number;
+  total_promotions: number;
+  total_discards: number;
 }
