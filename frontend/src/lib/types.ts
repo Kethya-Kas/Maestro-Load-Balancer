@@ -21,6 +21,7 @@ export interface RoutingDecision {
   memory: number;
   storage: number;
   predictedLatency: number;
+  actualLatencyMs: number;
 }
 
 export interface ModelWeights {

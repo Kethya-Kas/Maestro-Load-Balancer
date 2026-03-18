@@ -8,6 +8,7 @@ import {
   Server,
   Settings,
   Activity,
+  BrainCircuit,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 
@@ -15,6 +16,7 @@ const NAV_ITEMS = [
   { href: "/", label: "Dashboard", icon: LayoutDashboard },
   { href: "/routing", label: "Routing Log", icon: List },
   { href: "/backends", label: "Backends", icon: Server },
+  { href: "/model", label: "Model Performance", icon: BrainCircuit },
   { href: "/settings", label: "Model Settings", icon: Settings },
 ];
 

@@ -106,6 +106,7 @@ export function generateDecisions(count: number = 20): RoutingDecision[] {
       memory,
       storage,
       predictedLatency: Math.round(predictLatency(cpu, queueDepth, memory, storage) * 100) / 100,
+      actualLatencyMs: Math.round((predictLatency(cpu, queueDepth, memory, storage) + (Math.random() - 0.3) * 20) * 100) / 100,
     });
   }
   return decisions;

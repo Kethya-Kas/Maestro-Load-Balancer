@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, useRef } from "react";
 import Header from "@/components/layout/Header";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
@@ -27,7 +27,7 @@ import { useLiveState } from "@/lib/ws-provider";
 import { api } from "@/lib/api";
 import type { RoutingDecision } from "@/lib/types";
 
-type SortField = "timestamp" | "backend" | "cpu" | "queueDepth" | "memory" | "predictedLatency";
+type SortField = "timestamp" | "backend" | "cpu" | "queueDepth" | "memory" | "predictedLatency" | "actualLatencyMs";
 type SortDir = "asc" | "desc";
 
 const BACKEND_BADGE: Record<string, "default" | "secondary" | "outline"> = {
@@ -36,6 +36,30 @@ const BACKEND_BADGE: Record<string, "default" | "secondary" | "outline"> = {
   c: "outline",
 };
 
+function SortableHead({
+  field,
+  onToggle,
+  children,
+}: {
+  field: SortField;
+  onToggle: (field: SortField) => void;
+  children: React.ReactNode;
+}) {
+  return (
+    <TableHead>
+      <Button
+        variant="ghost"
+        size="sm"
+        className="-ml-3 h-8 gap-1 text-xs font-medium"
+        onClick={() => onToggle(field)}
+      >
+        {children}
+        <ArrowUpDown className="h-3 w-3" />
+      </Button>
+    </TableHead>
+  );
+}
+
 export default function RoutingPage() {
   const { data } = useLiveState();
   const [decisions, setDecisions] = useState<RoutingDecision[]>([]);
@@ -43,20 +67,27 @@ export default function RoutingPage() {
   const [backendFilter, setBackendFilter] = useState<string>("all");
   const [sortField, setSortField] = useState<SortField>("timestamp");
   const [sortDir, setSortDir] = useState<SortDir>("desc");
-  const [loaded, setLoaded] = useState(false);
+  const loadedRef = useRef(false);
+
+  const backendNames = useMemo(() => {
+    const names = new Set<string>();
+    if (data?.backends) data.backends.forEach((b) => names.add(b.name));
+    decisions.forEach((d) => names.add(d.backend));
+    return Array.from(names).sort();
+  }, [data, decisions]);
 
   // Load full history from REST on mount.
   useEffect(() => {
     api.listDecisions(500).then((d) => {
       setDecisions(d);
-      setLoaded(true);
-    }).catch(() => setLoaded(true));
+      loadedRef.current = true;
+    }).catch(() => { loadedRef.current = true; });
   }, []);
 
   // Merge new decisions from WebSocket.
   useEffect(() => {
-    if (!data?.recentDecisions.length || !loaded) return;
-
+    if (!data?.recentDecisions.length || !loadedRef.current) return;
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- syncing external WS data
     setDecisions((prev) => {
       const existing = new Set(prev.map((d) => `${d.timestamp}-${d.backend}`));
       const fresh = data.recentDecisions.filter(
@@ -65,7 +96,7 @@ export default function RoutingPage() {
       if (!fresh.length) return prev;
       return [...fresh, ...prev].slice(0, 500);
     });
-  }, [data?.recentDecisions, loaded]);
+  }, [data?.recentDecisions]);
 
   const toggleSort = (field: SortField) => {
     if (sortField === field) {
@@ -105,20 +136,6 @@ export default function RoutingPage() {
     return result;
   }, [decisions, backendFilter, search, sortField, sortDir]);
 
-  const SortableHead = ({ field, children }: { field: SortField; children: React.ReactNode }) => (
-    <TableHead>
-      <Button
-        variant="ghost"
-        size="sm"
-        className="-ml-3 h-8 gap-1 text-xs font-medium"
-        onClick={() => toggleSort(field)}
-      >
-        {children}
-        <ArrowUpDown className="h-3 w-3" />
-      </Button>
-    </TableHead>
-  );
-
   return (
     <>
       <Header />
@@ -146,9 +163,11 @@ export default function RoutingPage() {
             </SelectTrigger>
             <SelectContent>
               <SelectItem value="all">All Backends</SelectItem>
-              <SelectItem value="a">Backend A</SelectItem>
-              <SelectItem value="b">Backend B</SelectItem>
-              <SelectItem value="c">Backend C</SelectItem>
+              {backendNames.map((name) => (
+                <SelectItem key={name} value={name}>
+                  Backend {name.toUpperCase()}
+                </SelectItem>
+              ))}
             </SelectContent>
           </Select>
           <span className="ml-auto text-sm text-muted-foreground">
@@ -165,13 +184,14 @@ export default function RoutingPage() {
               <Table>
                 <TableHeader>
                   <TableRow>
-                    <SortableHead field="timestamp">Timestamp</SortableHead>
-                    <SortableHead field="backend">Backend</SortableHead>
-                    <SortableHead field="cpu">CPU</SortableHead>
-                    <SortableHead field="queueDepth">Queue</SortableHead>
-                    <SortableHead field="memory">Memory</SortableHead>
+                    <SortableHead field="timestamp" onToggle={toggleSort}>Timestamp</SortableHead>
+                    <SortableHead field="backend" onToggle={toggleSort}>Backend</SortableHead>
+                    <SortableHead field="cpu" onToggle={toggleSort}>CPU</SortableHead>
+                    <SortableHead field="queueDepth" onToggle={toggleSort}>Queue</SortableHead>
+                    <SortableHead field="memory" onToggle={toggleSort}>Memory</SortableHead>
                     <TableHead className="text-right">Storage</TableHead>
-                    <SortableHead field="predictedLatency">Predicted Latency</SortableHead>
+                    <SortableHead field="predictedLatency" onToggle={toggleSort}>Predicted Latency</SortableHead>
+                    <SortableHead field="actualLatencyMs" onToggle={toggleSort}>Actual Latency</SortableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
@@ -199,6 +219,11 @@ export default function RoutingPage() {
                         </TableCell>
                         <TableCell className="text-right font-mono text-sm font-semibold">
                           {d.predictedLatency.toFixed(1)} ms
+                        </TableCell>
+                        <TableCell className="text-right font-mono text-sm">
+                          {d.actualLatencyMs > 0
+                            ? `${d.actualLatencyMs.toFixed(1)} ms`
+                            : "—"}
                         </TableCell>
                       </TableRow>
                     );

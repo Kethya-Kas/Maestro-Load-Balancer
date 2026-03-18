@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"log"
 	"net/http"
+	"os"
 	"time"
 )
 
@@ -59,6 +60,10 @@ func main() {
 	// Everything else goes through the AI-routed reverse proxy.
 	mux.Handle("/", bal)
 
-	log.Println("maestro load balancer listening on :8080")
-	log.Fatal(http.ListenAndServe(":8080", CORS(mux)))
+	addr := ":8080"
+	if a := os.Getenv("ADDR"); a != "" {
+		addr = a
+	}
+	log.Printf("maestro load balancer listening on %s", addr)
+	log.Fatal(http.ListenAndServe(addr, CORS(mux)))
 }
