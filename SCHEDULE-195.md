@@ -12,18 +12,8 @@
 
 | Date | Duration | Format | Attendees | Summary | Action Items |
 |------|----------|--------|-----------|---------|--------------|
-| 2026-01-30 | 30 min | Remote | All | Kickoff — reviewed project scope and timeline | Finalize tech stack, set up repo |
-| 2026-02-06 | 30 min | Remote | All | Reviewed Go LB prototype and Docker setup | Add metric collection endpoints |
-| 2026-02-13 | 30 min | Remote | All | Demo'd metric polling and basic routing | Start ML model training pipeline |
-| 2026-02-20 | 30 min | Remote | All | Reviewed ML model design (linear regression baseline) | Integrate model weights into Go LB |
-| 2026-02-27 | 30 min | Remote | All | Demo'd predicted latency routing | Build frontend dashboard |
-| 2026-03-06 | 30 min | Remote | All | Reviewed Next.js dashboard MVP | Add actual latency tracking, model perf page |
-| 2026-03-13 | 30 min | Remote | All | Demo'd live dashboard with WebSocket | Polish UI, fill docs for grading |
-| 2026-03-20 | 30 min | In-person | All | Mid-semester review | Prepare demo video |
-| | | In-person / Remote | | | |
-| | | In-person / Remote | | | |
-| | | In-person / Remote | | | |
-| | | In-person / Remote | | | |
+| 2026-01-28 | 30 min | Remote | All | Demo the core logic of the load balance to the advisor | Demo core logic, gather feedbacks |
+| 2026-03-05 | 30 min | Remote | All | Demo the intial app with drafted-up UI | Added UI, connect the load balance partially |
 
 ---
 
@@ -31,39 +21,29 @@
 
 | Date | Duration | Format | Attendees | Summary | Action Items |
 |------|----------|--------|-----------|---------|--------------|
-| 2026-01-28 | 1 hr | Remote | All | Initial planning — divided responsibilities | Minston: frontend, Jason: Go LB, Kethya: ML, Zain: Docker/infra |
-| 2026-02-04 | 1 hr | Remote | All | Go LB structure review, Docker Compose setup | Wire up backend metric endpoints |
-| 2026-02-11 | 1 hr | Remote | All | Integrated metric polling into balancer | Start CSV logging for training data |
-| 2026-02-18 | 1 hr | Remote | All | ML pipeline review, model weight format | Expose weights via API |
-| 2026-02-25 | 1 hr | Remote | All | Frontend scaffolding, shadcn/ui setup | Build dashboard, routing log, backends pages |
-| 2026-03-04 | 1 hr | Remote | All | WebSocket provider + live feed working | Fix hardcoded values, add model perf page |
-| 2026-03-11 | 1 hr | Remote | All | Code review — frontend polish PR | Add connection status, sidebar nav, docs |
-| 2026-03-18 | 1 hr | Remote | All | Integration testing, demo prep | Record demo, final polish |
-| | | In-person / Remote | | | |
-| | | In-person / Remote | | | |
-| | | In-person / Remote | | | |
-| | | In-person / Remote | | | |
-| | | In-person / Remote | | | |
-| | | In-person / Remote | | | |
-| | | In-person / Remote | | | |
-| | | In-person / Remote | | | |
+| 2026-01-02 | 1 hr | Remote | All | Initial planning — divided responsibilities | Infra/ML logic: Zain and Jason, Data: Minston Kethya, API layer: Kethya, Frontend: Jason and Minston |
+| 2026-01-06 | 1 hr | Remote | All | Go LB structure review, Docker Compose setup | Wire up backend metric endpoints |
+| 2026-01-13 | 40 mins | Remote | All | Integrated metric polling into balancer | Start CSV logging for training data |
+| 2026-01-21 | 51 mins | Remote | All | ML pipeline review, model weight format | Expose weights via API |
+| 2026-02-10 | 32 mins | Remote | All | Frontend design, drafted up how the UI should look like| Build dashboard, routing log, backends pages on Zoom whiteboard|
+| 2026-03-13 | 1 hr | Remote | All | WebSocket provider + live feed working | Fix hardcoded values, add model perf page |
 
 ---
 
 ## Meeting Notes
 
-### 2026-01-30 - Advisor Meeting
+### 2026-01-28 - Advisor Meeting
 
 **Attendees:** All members + Advisor
 
 **Discussion:**
-- Reviewed project proposal: AI-powered load balancer
-- Discussed feasibility of real-time ML inference in Go
-- Agreed on Docker-based backend simulation approach
+- Demoed the core Go load balancer logic — HTTP proxy routing with metric polling
+- Showed ML latency prediction integrated into routing decisions
+- Advisor reviewed the overall approach and gave feedback on the model integration
 
 **Decisions:**
-- Go for the load balancer (performance), Next.js for the dashboard
-- Start with linear regression model, iterate to more complex models if time allows
+- Core architecture confirmed: Go for the load balancer, Next.js for the dashboard
+- Feedback: continue iterating on the ML model and add a frontend for visibility
 
 **Action Items:**
 - [x] Set up GitHub repo with CI — Minston — 2026-02-03
@@ -73,18 +53,37 @@
 
 ---
 
-### 2026-02-27 - Team Meeting
+### 2026-03-05 - Advisor Meeting
+
+**Attendees:** All members + Advisor
+
+**Discussion:**
+- Demoed the initial frontend dashboard with drafted UI
+- Load balancer is partially connected to the frontend — live metrics visible
+- Advisor reviewed the UI and gave feedback on remaining integration gaps
+
+**Decisions:**
+- Continue polishing the dashboard and connecting remaining backend endpoints
+- Prioritize getting real data flowing end-to-end before the next demo
+
+**Action Items:**
+- [x] Fix remaining hardcoded values in the UI — Minston — 2026-03-18
+- [x] Fully connect load balancer WebSocket feed to dashboard — Jason — 2026-03-18
+
+---
+
+### 2026-02-10 - Team Meeting
 
 **Attendees:** All members
 
 **Discussion:**
-- Go LB is routing based on predicted latency
-- Need frontend to visualize what's happening
-- CSV pipeline is generating training data
+- Frontend design session on Zoom whiteboard — sketched out all page layouts
+- Planned pages: dashboard (metric cards), routing log (decision history), backends list
+- Agreed on component breakdown and data flow from WebSocket to UI
 
 **Decisions:**
 - Use shadcn/ui + Recharts for fast UI development
-- WebSocket for real-time updates (already in Go LB)
+- WebSocket feed (already in Go LB) will drive real-time updates on the dashboard
 
 **Action Items:**
 - [x] Build dashboard page with metric cards — Minston — 2026-03-04
@@ -94,18 +93,19 @@
 
 ---
 
-### 2026-03-11 - Team Meeting
+### 2026-03-13 - Team Meeting
 
 **Attendees:** All members
 
 **Discussion:**
-- Dashboard is ~80% done, hardcoded values need fixing
-- Model performance page needed for demo
+- WebSocket provider and live feed are fully working — real-time data flowing to dashboard
+- Dashboard is ~80% done; hardcoded values and missing columns still need fixing
+- Model performance page needed before the next advisor demo
 - Docs templates are empty — professors grade on them
 
 **Decisions:**
 - Priority: fix hardcoded values, add model perf page, fill docs
-- Connection status indicator for better UX during demos
+- Add connection status indicator for better UX during demos
 
 **Action Items:**
 - [x] Fix hardcoded backend filter and metric count — Minston — 2026-03-18
