@@ -1,0 +1,56 @@
+name: Maestro CI
+on:
+  pull_request:
+    branches: [main]
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Set up Go
+        uses: actions/setup-go@v4
+        with:
+          go-version: '1.21'
+      - name: Lint Go
+        run: |
+          cd maestro-ai-lb
+          go fmt ./...
+          go vet ./...
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Lint Python
+        run: |
+          pip install flake8 black
+          flake8 maestro-ai-lb/ --max-line-length 120
+      - name: Lint Frontend
+        run: |
+          cd frontend
+          npm install
+          npm run lint
+
+  test:
+    needs: lint
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Set up Go
+        uses: actions/setup-go@v4
+        with:
+          go-version: '1.21'
+      - name: Test Go Balancer
+        run: |
+          cd maestro-ai-lb
+          go test ./... -v
+      - name: Test Python ML Logic
+        run: |
+          cd maestro-ai-lb
+          pip install -r requirements.txt
+          pytest
+      - name: Frontend Tests
+        run: |
+          cd frontend
+          npm install
+          npm test
