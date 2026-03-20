@@ -13,11 +13,12 @@ import (
 
 // StateMessage is the payload sent to WebSocket clients on each tick.
 type StateMessage struct {
-	Backends        []BackendView `json:"backends"`
-	RecentDecisions []Decision    `json:"recentDecisions"`
-	TotalRequests   int64         `json:"totalRequests"`
-	Weights         Weights       `json:"weights"`
-	Mode            string        `json:"mode"`
+	Backends        []BackendView        `json:"backends"`
+	RecentDecisions []Decision           `json:"recentDecisions"`
+	TotalRequests   int64                `json:"totalRequests"`
+	Weights         Weights              `json:"weights"`
+	Mode            string               `json:"mode"`
+	ModeComparison  map[string]ModeStats `json:"modeComparison"`
 }
 
 // --- WebSocket hub ---
@@ -161,6 +162,10 @@ func (h *Handlers) UpdateWeights(w http.ResponseWriter, r *http.Request) {
 
 func (h *Handlers) GetMode(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]string{"mode": h.bal.GetMode()})
+}
+
+func (h *Handlers) GetModeComparison(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, http.StatusOK, h.bal.ModeComparison())
 }
 
 func (h *Handlers) SetMode(w http.ResponseWriter, r *http.Request) {

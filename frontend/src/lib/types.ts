@@ -33,6 +33,17 @@ export interface ModelWeights {
   storageFactor: number;
 }
 
+export interface ModeStats {
+  requests: number;
+  avgLatencyMs: number;
+  p50LatencyMs: number;
+  p95LatencyMs: number;
+  p99LatencyMs: number;
+  minLatencyMs: number;
+  maxLatencyMs: number;
+  avgPredErrorMs: number;
+}
+
 export interface LatencyDataPoint {
   time: string;
   [key: string]: string | number;
@@ -44,6 +55,7 @@ export interface LiveState {
   totalRequests: number;
   weights: ModelWeights;
   mode: string;
+  modeComparison: Record<string, ModeStats>;
 }
 
 export interface SidecarStatus {

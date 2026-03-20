@@ -1,4 +1,3 @@
-# syntax=docker/dockerfile:1
 # ── Go balancer ──────────────────────────────────────────────────────────────
 FROM golang:1.22-alpine AS builder
 
@@ -6,7 +5,7 @@ WORKDIR /app
 COPY go.mod go.sum* ./
 RUN go mod download
 
-COPY *.go ./
+COPY . .
 RUN CGO_ENABLED=0 GOOS=linux go build -o maestro .
 
 # ── Minimal runtime image ────────────────────────────────────────────────────

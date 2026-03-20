@@ -11,6 +11,7 @@ import (
 	"net/http/httputil"
 	"net/url"
 	"os"
+	"path/filepath"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -54,6 +55,18 @@ type Weights struct {
 	StorageFactor float64 `json:"storageFactor"`
 }
 
+// ModeStats holds aggregate performance metrics for a single routing mode.
+type ModeStats struct {
+	Requests       int64   `json:"requests"`
+	AvgLatencyMs   float64 `json:"avgLatencyMs"`
+	P50LatencyMs   float64 `json:"p50LatencyMs"`
+	P95LatencyMs   float64 `json:"p95LatencyMs"`
+	P99LatencyMs   float64 `json:"p99LatencyMs"`
+	MinLatencyMs   float64 `json:"minLatencyMs"`
+	MaxLatencyMs   float64 `json:"maxLatencyMs"`
+	AvgPredErrorMs float64 `json:"avgPredErrorMs"`
+}
+
 type BackendView struct {
 	Name    string         `json:"name"`
 	URL     string         `json:"url"`
@@ -68,6 +81,13 @@ var DefaultWeights = Weights{
 	StorageFactor: 30,
 }
 
+// modeAccum stores all latencies and prediction errors per mode,
+// so stats survive when the decision ring buffer rolls over.
+type modeAccum struct {
+	latencies  []float64
+	predErrs   []float64
+}
+
 type Balancer struct {
 	mu          sync.RWMutex
 	backends    map[string]*Backend
@@ -75,6 +95,7 @@ type Balancer struct {
 	metrics     map[string]*BackendMetrics
 	weights     Weights
 	decisions   []Decision
+	modeStats   map[string]*modeAccum // cumulative per-mode latencies
 	requests    atomic.Int64
 	rrIndex     atomic.Int64
 	mode        string // "round-robin" | "ai"
@@ -95,11 +116,20 @@ func NewBalancer() *Balancer {
 		metrics:    make(map[string]*BackendMetrics),
 		weights:    DefaultWeights,
 		decisions:  make([]Decision, 0, maxDecisionHistory),
+		modeStats:  make(map[string]*modeAccum),
 		mode:       "round-robin",
 		sidecarURL: sidecarURL,
 	}
 
-	f, err := os.Create("maestro_decisions.csv")
+	csvPath := os.Getenv("CSV_PATH")
+	if csvPath == "" {
+		csvPath = "maestro_decisions.csv"
+	}
+	// Ensure parent directory exists
+	if dir := filepath.Dir(csvPath); dir != "." {
+		os.MkdirAll(dir, 0o755)
+	}
+	f, err := os.Create(csvPath)
 	if err != nil {
 		log.Printf("csv log disabled: %v", err)
 		return b
@@ -279,6 +309,17 @@ func (b *Balancer) logDecision(d *Decision, actualLatencyMs float64) {
 	if len(b.decisions) > maxDecisionHistory {
 		b.decisions = b.decisions[len(b.decisions)-maxDecisionHistory:]
 	}
+
+	// Accumulate into persistent per-mode stats.
+	if d.ActualLatencyMs > 0 {
+		acc := b.modeStats[d.Mode]
+		if acc == nil {
+			acc = &modeAccum{}
+			b.modeStats[d.Mode] = acc
+		}
+		acc.latencies = append(acc.latencies, d.ActualLatencyMs)
+		acc.predErrs = append(acc.predErrs, math.Abs(d.PredictedLatency-d.ActualLatencyMs))
+	}
 	if b.csvWriter != nil {
 		b.csvWriter.Write([]string{
 			fmt.Sprintf("%d", d.Timestamp),
@@ -451,4 +492,81 @@ func (b *Balancer) Close() {
 
 func clamp(v, lo, hi float64) float64 {
 	return math.Max(lo, math.Min(hi, v))
+}
+
+// ModeComparison returns aggregate stats keyed by mode ("round-robin" / "ai")
+// computed from the cumulative per-mode accumulators (not the capped decision ring buffer).
+func (b *Balancer) ModeComparison() map[string]ModeStats {
+	b.mu.RLock()
+	// Snapshot the accumulator slices under the lock.
+	snap := make(map[string]*modeAccum, len(b.modeStats))
+	for mode, acc := range b.modeStats {
+		cp := &modeAccum{
+			latencies: make([]float64, len(acc.latencies)),
+			predErrs:  make([]float64, len(acc.predErrs)),
+		}
+		copy(cp.latencies, acc.latencies)
+		copy(cp.predErrs, acc.predErrs)
+		snap[mode] = cp
+	}
+	b.mu.RUnlock()
+
+	out := make(map[string]ModeStats, len(snap))
+	for mode, acc := range snap {
+		n := len(acc.latencies)
+		if n == 0 {
+			continue
+		}
+		sorted := make([]float64, n)
+		copy(sorted, acc.latencies)
+		sortFloat64s(sorted)
+
+		var sum float64
+		for _, v := range sorted {
+			sum += v
+		}
+		var errSum float64
+		for _, v := range acc.predErrs {
+			errSum += v
+		}
+
+		out[mode] = ModeStats{
+			Requests:       int64(n),
+			AvgLatencyMs:   sum / float64(n),
+			P50LatencyMs:   percentile(sorted, 0.50),
+			P95LatencyMs:   percentile(sorted, 0.95),
+			P99LatencyMs:   percentile(sorted, 0.99),
+			MinLatencyMs:   sorted[0],
+			MaxLatencyMs:   sorted[n-1],
+			AvgPredErrorMs: errSum / float64(n),
+		}
+	}
+	return out
+}
+
+func percentile(sorted []float64, p float64) float64 {
+	if len(sorted) == 0 {
+		return 0
+	}
+	idx := p * float64(len(sorted)-1)
+	lo := int(idx)
+	hi := lo + 1
+	if hi >= len(sorted) {
+		return sorted[lo]
+	}
+	frac := idx - float64(lo)
+	return sorted[lo]*(1-frac) + sorted[hi]*frac
+}
+
+func sortFloat64s(a []float64) {
+	// Simple insertion sort; decision history capped at 500.
+	for i := 1; i < len(a); i++ {
+		key := a[i]
+		j := i - 1
+		for j >= 0 && a[j] > key {
+			a[j+1] = a[j]
+			j--
+		}
+		a[j+1] = key
+	}
 }

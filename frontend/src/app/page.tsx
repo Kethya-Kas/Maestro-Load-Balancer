@@ -7,6 +7,7 @@ import BackendMetrics from "@/components/dashboard/BackendMetrics";
 import BackendStatusCards from "@/components/dashboard/BackendStatusCards";
 import LiveFeed from "@/components/dashboard/LiveFeed";
 import MLStatus from "@/components/dashboard/MLStatus";
+import ModeComparison from "@/components/dashboard/ModeComparison";
 import { useLiveState } from "@/lib/ws-provider";
 import { api } from "@/lib/api";
 import type { LatencyDataPoint } from "@/lib/types";
@@ -86,6 +87,8 @@ export default function DashboardPage() {
         </div>
 
         <LiveFeed decisions={data.recentDecisions} />
+
+        <ModeComparison comparison={data.modeComparison ?? {}} />
       </main>
     </>
   );

@@ -54,6 +54,7 @@ func main() {
 				TotalRequests:   bal.TotalRequests(),
 				Weights:         bal.GetWeights(),
 				Mode:            bal.GetMode(),
+				ModeComparison:  bal.ModeComparison(),
 			}
 			data, err := json.Marshal(msg)
 			if err != nil {
@@ -74,6 +75,7 @@ func main() {
 	mux.HandleFunc("PUT /api/model/weights", h.UpdateWeights)
 	mux.HandleFunc("GET /api/mode", h.GetMode)
 	mux.HandleFunc("PUT /api/mode", h.SetMode)
+	mux.HandleFunc("GET /api/mode-comparison", h.GetModeComparison)
 	mux.HandleFunc("/ws", h.HandleWebSocket)
 
 	// Everything else goes through the AI-routed reverse proxy.

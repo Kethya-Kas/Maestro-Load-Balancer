@@ -3,7 +3,7 @@ services:
   backend1:
     build:
       context: ./LB-testBed/backend
-      dockerfile: DockerFile
+      dockerfile: Dockerfile
     environment:
       - NAME=backend1
       - BASE_SLEEP_MS=0
@@ -18,7 +18,7 @@ services:
   backend2:
     build:
       context: ./LB-testBed/backend
-      dockerfile: DockerFile
+      dockerfile: Dockerfile
     environment:
       - NAME=backend2
       - BASE_SLEEP_MS=0
@@ -33,7 +33,7 @@ services:
   backend3:
     build:
       context: ./LB-testBed/backend
-      dockerfile: DockerFile
+      dockerfile: Dockerfile
     environment:
       - NAME=backend3
       - BASE_SLEEP_MS=50   # simulates a slower backend
@@ -56,11 +56,12 @@ services:
       # Comma-separated name=url pairs; names must be unique
       - BACKENDS=backend1=http://backend1:5000,backend2=http://backend2:5000,backend3=http://backend3:5000
       - SIDECAR_URL=http://ml-sidecar:8090
+      - CSV_PATH=/app/data/maestro_decisions.csv
       # Set USE_ONNX=true and build with -tags onnx to enable Phase-B inference
       - USE_ONNX=false
     volumes:
-      # Shared CSV volume so both balancer and sidecar can read/write decisions
-      - decisions:/app
+      # Shared CSV volume – mount at /app/data (not /app) to avoid overwriting the binary
+      - decisions:/app/data
     depends_on:
       backend1:
         condition: service_healthy
@@ -77,15 +78,15 @@ services:
     ports:
       - "8090:8090"
     environment:
-      - CSV_PATH=/data/maestro_decisions.csv
-      - MODELS_DIR=/data/models
+      - CSV_PATH=/app/data/maestro_decisions.csv
+      - MODELS_DIR=/app/data/models
       - BALANCER_URL=http://go-balancer:8080
       - MIN_TRAIN_ROWS=500
       - DRIFT_WINDOW=200
       - PSI_THRESHOLD=0.5
       - RETRAIN_INTERVAL=60
     volumes:
-      - decisions:/data
+      - decisions:/app/data
     depends_on:
       - go-balancer
 
