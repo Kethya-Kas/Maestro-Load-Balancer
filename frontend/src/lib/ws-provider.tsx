@@ -10,14 +10,18 @@ import {
 } from "react";
 import type { LiveState } from "./types";
 
+export type ConnectionStatus = "connected" | "disconnected" | "reconnecting";
+
 interface WSContextValue {
   data: LiveState | null;
   connected: boolean;
+  status: ConnectionStatus;
 }
 
 const WSContext = createContext<WSContextValue>({
   data: null,
   connected: false,
+  status: "disconnected",
 });
 
 export const useLiveState = () => useContext(WSContext);
@@ -28,6 +32,7 @@ const MAX_RETRY_MS = 10_000;
 export function WSProvider({ children }: { children: ReactNode }) {
   const [data, setData] = useState<LiveState | null>(null);
   const [connected, setConnected] = useState(false);
+  const [status, setStatus] = useState<ConnectionStatus>("disconnected");
   const wsRef = useRef<WebSocket | null>(null);
   const retries = useRef(0);
   const alive = useRef(true);
@@ -43,6 +48,7 @@ export function WSProvider({ children }: { children: ReactNode }) {
 
       ws.onopen = () => {
         setConnected(true);
+        setStatus("connected");
         retries.current = 0;
       };
 
@@ -56,7 +62,11 @@ export function WSProvider({ children }: { children: ReactNode }) {
 
       ws.onclose = () => {
         setConnected(false);
-        if (!alive.current) return;
+        if (!alive.current) {
+          setStatus("disconnected");
+          return;
+        }
+        setStatus("reconnecting");
         const delay = Math.min(1000 * 2 ** retries.current, MAX_RETRY_MS);
         retries.current++;
         setTimeout(connect, delay);
@@ -74,7 +84,7 @@ export function WSProvider({ children }: { children: ReactNode }) {
   }, []);
 
   return (
-    <WSContext.Provider value={{ data, connected }}>
+    <WSContext.Provider value={{ data, connected, status }}>
       {children}
     </WSContext.Provider>
   );

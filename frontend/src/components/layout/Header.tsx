@@ -5,9 +5,17 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Circle, Play, Square, Loader2 } from "lucide-react";
 import { useLiveState } from "@/lib/ws-provider";
+import type { ConnectionStatus } from "@/lib/ws-provider";
+
+const STATUS_CONFIG: Record<ConnectionStatus, { variant: "default" | "secondary" | "outline"; color: string; label: string }> = {
+  connected: { variant: "default", color: "text-green-400", label: "Live" },
+  reconnecting: { variant: "outline", color: "text-yellow-400", label: "Reconnecting..." },
+  disconnected: { variant: "secondary", color: "text-muted-foreground", label: "Disconnected" },
+};
 
 export default function Header() {
-  const { connected } = useLiveState();
+  const { status, connected } = useLiveState();
+  const cfg = STATUS_CONFIG[status];
   const [busy, setBusy] = useState<"starting" | "stopping" | null>(null);
   const [lastMsg, setLastMsg] = useState<string | null>(null);
 
@@ -80,11 +88,9 @@ export default function Header() {
           </Button>
         )}
 
-        <Badge variant={connected ? "default" : "secondary"} className="gap-1.5">
-          <Circle
-            className={`h-2 w-2 fill-current ${connected ? "text-green-400" : "text-muted-foreground"}`}
-          />
-          {connected ? "Live" : "Connecting..."}
+        <Badge variant={cfg.variant} className="gap-1.5">
+          <Circle className={`h-2 w-2 fill-current ${cfg.color}`} />
+          {cfg.label}
         </Badge>
       </div>
     </header>

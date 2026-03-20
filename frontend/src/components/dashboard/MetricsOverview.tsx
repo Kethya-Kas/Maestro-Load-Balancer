@@ -8,10 +8,11 @@ import type { Backend } from "@/lib/types";
 interface MetricsOverviewProps {
   backends: Backend[];
   totalRequests: number;
+  configuredBackends?: number;
   mode?: string;
 }
 
-export default function MetricsOverview({ backends, totalRequests, mode }: MetricsOverviewProps) {
+export default function MetricsOverview({ backends, totalRequests, configuredBackends, mode }: MetricsOverviewProps) {
   const avgLatency =
     backends.length > 0
       ? backends.reduce((sum, b) => sum + b.metrics.predictedLatency, 0) / backends.length
@@ -28,7 +29,7 @@ export default function MetricsOverview({ backends, totalRequests, mode }: Metri
     {
       title: "Active Backends",
       value: backends.length,
-      subtitle: "of 3 configured",
+      subtitle: `of ${configuredBackends ?? backends.length} configured`,
       icon: Server,
     },
     {

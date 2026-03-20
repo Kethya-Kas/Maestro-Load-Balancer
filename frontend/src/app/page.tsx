@@ -46,6 +46,7 @@ export default function DashboardPage() {
       point[b.name] = Math.round(b.metrics.predictedLatency * 100) / 100;
     }
 
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- syncing external WS data
     setHistory((prev) => [...prev, point].slice(-40));
   }, [data]);
 
