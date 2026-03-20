@@ -1,5 +1,16 @@
+# Shared by train_model.py and sidecar.py
 xgboost>=2.0.0
 numpy>=1.24.0
 pandas>=2.0.0
 scikit-learn>=1.3.0
 matplotlib>=3.7.0
+
+# Sidecar HTTP service
+flask>=3.0.0
+
+# Load generator
+httpx>=0.27.0
+
+# ONNX export (optional — needed for Phase-B native Go inference)
+# Install separately if desired:
+#   pip install onnxmltools skl2onnx
