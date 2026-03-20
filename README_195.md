@@ -34,7 +34,7 @@ Maestro AI collects live telemetry (CPU, memory, queue depth, storage) from each
 
 ## Demo
 
-[Link to demo video or GIF — to be added]
+Youtube: https://youtu.be/Ny37hs9TMic
 
 ---
 
