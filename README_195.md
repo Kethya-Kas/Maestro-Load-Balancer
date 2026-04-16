@@ -11,7 +11,7 @@
 | Kethya Kas | [@Kethya-Kas](https://github.com/Kethya-Kas) | kethya.kas@sjsu.edu |
 | Zain Khan | [@Giles12](https://github.com/Giles12) | zain.khan@sjsu.edu |
 
-**Advisor:** [Younghee Park]
+**Advisor:** Younghee Park
 
 ---
 
@@ -162,6 +162,44 @@ curl http://localhost:8080/
 2. Commit your changes (`git commit -m 'Add amazing feature'`)
 3. Push to the branch (`git push origin feature/amazing-feature`)
 4. Open a Pull Request
+
+---
+
+## Implementation 3 (Evaluation)
+
+### CI/CD and Quality
+
+- CI workflow: `.github/workflows/ci.yml`
+  - Python backend tests + coverage artifact
+  - Go balancer tests + coverage artifact
+  - Frontend lint
+- Go unit tests: `maestro-ai-lb/balancer_test.go`
+- Python backend tests: `LB-testBed/backend/tests/`
+
+### Evaluation Documentation
+
+- Real-data pipeline runbook: `docs/real-data-pipeline.md`
+- Stress-test results: `docs/evaluation/stress-test-results.md`
+- Coverage guide: `docs/evaluation/coverage-report/README.md`
+
+### Run Evaluation Locally
+
+```bash
+# Python backend tests + coverage
+cd LB-testBed/backend
+pip install -r requirements.txt
+pytest --cov=. --cov-report=xml --cov-report=term-missing --cov-report=html
+
+# Go balancer tests + coverage
+cd ../../maestro-ai-lb
+go test ./... -covermode=atomic -coverprofile=coverage.out
+go tool cover -func=coverage.out
+
+# Frontend lint
+cd ../frontend
+npm ci
+npm run lint
+```
 
 ---
 

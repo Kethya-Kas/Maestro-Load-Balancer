@@ -16,11 +16,7 @@ export default function DashboardPage() {
   const { data, connected } = useLiveState();
   const [history, setHistory] = useState<LatencyDataPoint[]>([]);
   const [mode, setMode] = useState<string>("round-robin");
-
-  // Sync mode from WebSocket broadcast
-  useEffect(() => {
-    if (data?.mode) setMode(data.mode);
-  }, [data?.mode]);
+  const displayedMode = data?.mode ?? mode;
 
   const handleModeChange = useCallback(async (newMode: "round-robin" | "ai") => {
     await api.setMode(newMode);
@@ -72,7 +68,7 @@ export default function DashboardPage() {
     <>
       <Header />
       <main className="space-y-6 p-6">
-        <MetricsOverview backends={data.backends} totalRequests={data.totalRequests} mode={mode} />
+        <MetricsOverview backends={data.backends} totalRequests={data.totalRequests} mode={displayedMode} />
 
         <div className="grid gap-6 lg:grid-cols-3">
           {/* Left: backend cards + latency chart */}
@@ -83,7 +79,7 @@ export default function DashboardPage() {
 
           {/* Right: ML sidecar status panel */}
           <div className="lg:col-span-1">
-            <MLStatus currentMode={mode} onModeChange={handleModeChange} />
+            <MLStatus currentMode={displayedMode} onModeChange={handleModeChange} />
           </div>
         </div>
 
