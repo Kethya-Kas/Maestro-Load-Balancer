@@ -84,4 +84,3 @@ func TestServeHTTPWithoutBackendsReturns503(t *testing.T) {
 		t.Fatalf("expected 503 when no backends, got %d", rr.Code)
 	}
 }
-
