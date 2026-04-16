@@ -1,6 +1,8 @@
 import os
+import threading
 import time
 import logging
+import psutil
 from flask import Flask, jsonify, request, g
 
 app = Flask(__name__)
@@ -26,6 +28,10 @@ _metrics = {
     'request_duration_seconds_count': {},
 }
 
+# Thread-safe in-flight request counter for real queue_depth
+_in_flight: int = 0
+_in_flight_lock = threading.Lock()
+
 
 def _metric_key(path: str, method: str = 'GET') -> str:
     return f"{method} {path}"
@@ -33,6 +39,9 @@ def _metric_key(path: str, method: str = 'GET') -> str:
 
 @app.before_request
 def before_request():
+    global _in_flight
+    with _in_flight_lock:
+        _in_flight += 1
     g.start_time = time.perf_counter()
     g.request_id = request.headers.get('X-Request-Id', 'unknown')
     logger.info(
@@ -43,6 +52,9 @@ def before_request():
 
 @app.after_request
 def after_request(response):
+    global _in_flight
+    with _in_flight_lock:
+        _in_flight = max(0, _in_flight - 1)
     duration_s = time.perf_counter() - g.start_time
     request_id = getattr(g, 'request_id', 'unknown')
     key = _metric_key(request.path, request.method)
@@ -79,6 +91,19 @@ def index():
         'backend': NAME,
         'request_id': request_id,
         'processing_time_ms': BASE_SLEEP_MS
+    })
+
+
+@app.route('/sys-metrics')
+def sys_metrics():
+    """Real system metrics polled by the Go balancer every 3 s."""
+    with _in_flight_lock:
+        queue = _in_flight
+    return jsonify({
+        'cpu': psutil.cpu_percent(interval=None) / 100.0,
+        'memory': psutil.virtual_memory().percent / 100.0,
+        'queue_depth': queue,
+        'storage': psutil.disk_usage('/').percent / 100.0,
     })
 
 

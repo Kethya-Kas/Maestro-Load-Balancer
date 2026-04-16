@@ -1,17 +1,31 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import Header from "@/components/layout/Header";
 import MetricsOverview from "@/components/dashboard/MetricsOverview";
 import BackendMetrics from "@/components/dashboard/BackendMetrics";
 import BackendStatusCards from "@/components/dashboard/BackendStatusCards";
 import LiveFeed from "@/components/dashboard/LiveFeed";
+import MLStatus from "@/components/dashboard/MLStatus";
+import ModeComparison from "@/components/dashboard/ModeComparison";
 import { useLiveState } from "@/lib/ws-provider";
+import { api } from "@/lib/api";
 import type { LatencyDataPoint } from "@/lib/types";
 
 export default function DashboardPage() {
   const { data, connected } = useLiveState();
   const [history, setHistory] = useState<LatencyDataPoint[]>([]);
+  const [mode, setMode] = useState<string>("round-robin");
+
+  // Sync mode from WebSocket broadcast
+  useEffect(() => {
+    if (data?.mode) setMode(data.mode);
+  }, [data?.mode]);
+
+  const handleModeChange = useCallback(async (newMode: "round-robin" | "ai") => {
+    await api.setMode(newMode);
+    setMode(newMode);
+  }, []);
 
   const backendNames = useMemo(
     () => (data?.backends ?? []).map((b) => b.name).sort(),
@@ -46,7 +60,7 @@ export default function DashboardPage() {
               {connected ? "Loading..." : "Waiting for load balancer on :8080..."}
             </p>
             <p className="text-xs text-muted-foreground">
-              Run <code className="rounded bg-muted px-1.5 py-0.5">cd maestro-ai-lb && go run .</code> to start
+              Run <code className="rounded bg-muted px-1.5 py-0.5">docker compose up --build</code> to start
             </p>
           </div>
         </main>
@@ -58,10 +72,24 @@ export default function DashboardPage() {
     <>
       <Header />
       <main className="space-y-6 p-6">
-        <MetricsOverview backends={data.backends} totalRequests={data.totalRequests} />
-        <BackendStatusCards backends={data.backends} />
-        <BackendMetrics data={history} backendNames={backendNames} />
+        <MetricsOverview backends={data.backends} totalRequests={data.totalRequests} mode={mode} />
+
+        <div className="grid gap-6 lg:grid-cols-3">
+          {/* Left: backend cards + latency chart */}
+          <div className="lg:col-span-2 space-y-6">
+            <BackendStatusCards backends={data.backends} />
+            <BackendMetrics data={history} backendNames={backendNames} />
+          </div>
+
+          {/* Right: ML sidecar status panel */}
+          <div className="lg:col-span-1">
+            <MLStatus currentMode={mode} onModeChange={handleModeChange} />
+          </div>
+        </div>
+
         <LiveFeed decisions={data.recentDecisions} />
+
+        <ModeComparison comparison={data.modeComparison ?? {}} />
       </main>
     </>
   );

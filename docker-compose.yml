@@ -1,0 +1,115 @@
+# ─── Flask Backends ────────────────────────────────────────────────────────────
+services:
+  backend1:
+    build:
+      context: ./LB-testBed/backend
+      dockerfile: Dockerfile
+    environment:
+      - NAME=backend1
+      - BASE_SLEEP_MS=0
+    ports:
+      - "9001:5000"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:5000/health')"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+
+  backend2:
+    build:
+      context: ./LB-testBed/backend
+      dockerfile: Dockerfile
+    environment:
+      - NAME=backend2
+      - BASE_SLEEP_MS=0
+    ports:
+      - "9002:5000"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:5000/health')"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+
+  backend3:
+    build:
+      context: ./LB-testBed/backend
+      dockerfile: Dockerfile
+    environment:
+      - NAME=backend3
+      - BASE_SLEEP_MS=50   # simulates a slower backend
+    ports:
+      - "9003:5000"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:5000/health')"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+
+# ─── Go Balancer ───────────────────────────────────────────────────────────────
+  go-balancer:
+    build:
+      context: ./maestro-ai-lb
+      dockerfile: Dockerfile
+    ports:
+      - "8080:8080"
+    environment:
+      # Comma-separated name=url pairs; names must be unique
+      - BACKENDS=backend1=http://backend1:5000,backend2=http://backend2:5000,backend3=http://backend3:5000
+      - SIDECAR_URL=http://ml-sidecar:8090
+      - CSV_PATH=/app/data/maestro_decisions.csv
+      # Set USE_ONNX=true and build with -tags onnx to enable Phase-B inference
+      - USE_ONNX=false
+    volumes:
+      # Shared CSV volume – mount at /app/data (not /app) to avoid overwriting the binary
+      - decisions:/app/data
+    depends_on:
+      backend1:
+        condition: service_healthy
+      backend2:
+        condition: service_healthy
+      backend3:
+        condition: service_healthy
+
+# ─── ML Sidecar ───────────────────────────────────────────────────────────────
+  ml-sidecar:
+    build:
+      context: ./maestro-ai-lb
+      dockerfile: Dockerfile.sidecar
+    ports:
+      - "8090:8090"
+    environment:
+      - CSV_PATH=/app/data/maestro_decisions.csv
+      - MODELS_DIR=/app/data/models
+      - BALANCER_URL=http://go-balancer:8080
+      - MIN_TRAIN_ROWS=500
+      - DRIFT_WINDOW=200
+      - PSI_THRESHOLD=0.5
+      - RETRAIN_INTERVAL=60
+    volumes:
+      - decisions:/app/data
+    depends_on:
+      - go-balancer
+
+# ─── Load Generator (run manually or as a one-shot task) ──────────────────────
+  load-gen:
+    build:
+      context: ./maestro-ai-lb
+      dockerfile: Dockerfile.sidecar
+    command: >
+      python load_gen.py
+        --target http://go-balancer:8080
+        --profile bursty
+        --duration 900
+    environment:
+      - PYTHONUNBUFFERED=1
+    depends_on:
+      - go-balancer
+    # Run as a one-shot container; remove after completion
+    restart: "no"
+    profiles:
+      - loadgen   # start with: docker compose --profile loadgen up load-gen
+
+# ─── Volumes ──────────────────────────────────────────────────────────────────
+volumes:
+  decisions:
+    driver: local

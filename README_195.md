@@ -6,10 +6,10 @@
 
 | Name | GitHub | Email |
 |------|--------|-------|
-| Minston Nguyen | [@minstonnguyen](https://github.com/minstonnguyen) | minstonnguyen@gmail.com |
-| Jason | [@Jaysuun01](https://github.com/Jaysuun01) | hieu.hc04@gmail.com |
-| Kethya Kas | [@Kethya-Kas](https://github.com/Kethya-Kas) | kethyakas@yahoo.com |
-| Zain Khan | [@Giles12](https://github.com/Giles12) | — |
+| Minston Nguyen | [@minstonnguyen](https://github.com/minstonnguyen) | minston.nguyen@sjsu.edu |
+| Jason Huynh | [@Jaysuun01](https://github.com/Jaysuun01) | hieu.c.huynh@sjsu.edu |
+| Kethya Kas | [@Kethya-Kas](https://github.com/Kethya-Kas) | kethya.kas@sjsu.edu |
+| Zain Khan | [@Giles12](https://github.com/Giles12) | zain.khan@sjsu.edu |
 
 **Advisor:** Younghee Park
 
@@ -34,7 +34,7 @@ Maestro AI collects live telemetry (CPU, memory, queue depth, storage) from each
 
 ## Demo
 
-[Link to demo video or GIF — to be added]
+Youtube: https://youtu.be/Ny37hs9TMic
 
 ---
 

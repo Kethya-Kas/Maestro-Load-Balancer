@@ -14,6 +14,9 @@ import {
 import type { RoutingDecision } from "@/lib/types";
 
 const BACKEND_COLORS: Record<string, "default" | "secondary" | "destructive" | "outline"> = {
+  backend1: "default",
+  backend2: "secondary",
+  backend3: "outline",
   a: "default",
   b: "secondary",
   c: "outline",
@@ -21,6 +24,20 @@ const BACKEND_COLORS: Record<string, "default" | "secondary" | "destructive" | "
 
 interface LiveFeedProps {
   decisions: RoutingDecision[];
+}
+
+function LatencyCell({ predicted, actual }: { predicted: number; actual: number }) {
+  if (!actual) return <span className="font-mono text-sm font-semibold">{predicted.toFixed(1)} ms</span>;
+  const diff = actual - predicted;
+  const color = Math.abs(diff) < 10 ? "text-green-500" : Math.abs(diff) < 25 ? "text-yellow-500" : "text-red-500";
+  return (
+    <span className="font-mono text-sm font-semibold">
+      {actual.toFixed(0)} ms{" "}
+      <span className={`text-xs font-normal ${color}`}>
+        ({diff >= 0 ? "+" : ""}{diff.toFixed(0)})
+      </span>
+    </span>
+  );
 }
 
 export default function LiveFeed({ decisions }: LiveFeedProps) {
@@ -34,12 +51,14 @@ export default function LiveFeed({ decisions }: LiveFeedProps) {
           <Table>
             <TableHeader>
               <TableRow>
-                <TableHead className="w-[140px]">Time</TableHead>
+                <TableHead className="w-[130px]">Time</TableHead>
                 <TableHead>Backend</TableHead>
+                <TableHead>Mode</TableHead>
                 <TableHead className="text-right">CPU</TableHead>
                 <TableHead className="text-right">Queue</TableHead>
                 <TableHead className="text-right">Memory</TableHead>
-                <TableHead className="text-right">Predicted Latency</TableHead>
+                <TableHead className="text-right">Predicted</TableHead>
+                <TableHead className="text-right">Actual (Δ)</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -55,6 +74,11 @@ export default function LiveFeed({ decisions }: LiveFeedProps) {
                         {d.backend.toUpperCase()}
                       </Badge>
                     </TableCell>
+                    <TableCell>
+                      <Badge variant={d.mode === "ai" ? "default" : "outline"} className={d.mode === "ai" ? "bg-violet-600 text-white" : ""}>
+                        {d.mode === "ai" ? "AI" : "RR"}
+                      </Badge>
+                    </TableCell>
                     <TableCell className="text-right font-mono text-sm">
                       {(d.cpu * 100).toFixed(0)}%
                     </TableCell>
@@ -64,8 +88,11 @@ export default function LiveFeed({ decisions }: LiveFeedProps) {
                     <TableCell className="text-right font-mono text-sm">
                       {(d.memory * 100).toFixed(0)}%
                     </TableCell>
-                    <TableCell className="text-right font-mono text-sm font-semibold">
+                    <TableCell className="text-right font-mono text-sm">
                       {d.predictedLatency.toFixed(1)} ms
+                    </TableCell>
+                    <TableCell className="text-right">
+                      <LatencyCell predicted={d.predictedLatency} actual={d.actualLatencyMs} />
                     </TableCell>
                   </TableRow>
                 );
@@ -77,3 +104,4 @@ export default function LiveFeed({ decisions }: LiveFeedProps) {
     </Card>
   );
 }
+
