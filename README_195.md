@@ -2,6 +2,9 @@
 
 > An AI/ML-powered load balancer that uses predictive latency modeling to route HTTP requests to the optimal backend server in real time.
 
+[![CI](https://github.com/SJSU-CMPE195B-S2026/group-project-team-24/actions/workflows/ci.yml/badge.svg)](https://github.com/SJSU-CMPE195B-S2026/group-project-team-24/actions/workflows/ci.yml)
+[![codecov](https://codecov.io/gh/SJSU-CMPE195B-S2026/group-project-team-24/branch/main/graph/badge.svg)](https://codecov.io/gh/SJSU-CMPE195B-S2026/group-project-team-24)
+
 ## Team
 
 | Name | GitHub | Email |

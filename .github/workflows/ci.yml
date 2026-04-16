@@ -26,7 +26,7 @@ jobs:
 
       - name: Run tests with coverage
         run: |
-          pytest --cov=. --cov-report=xml --cov-report=term-missing --cov-report=html
+          pytest --cov=app --cov-report=xml --cov-report=term-missing --cov-report=html
 
       - name: Upload Python coverage report
         uses: actions/upload-artifact@v4
