@@ -84,8 +84,8 @@ var DefaultWeights = Weights{
 // modeAccum stores all latencies and prediction errors per mode,
 // so stats survive when the decision ring buffer rolls over.
 type modeAccum struct {
-	latencies  []float64
-	predErrs   []float64
+	latencies []float64
+	predErrs  []float64
 }
 
 type Balancer struct {
