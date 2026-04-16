@@ -163,3 +163,4 @@ docker-data/
 # Add project-specific ignores below
 maestro-ai-lb/maestro_decisions.csv
 .claude/
+maestro-ai-lb/maestro
