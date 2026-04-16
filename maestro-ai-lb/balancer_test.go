@@ -37,7 +37,7 @@ func TestPredictUsesWeights(t *testing.T) {
 		StorageFactor: 5,
 	})
 
-	got := b.predict(0.5, 3, 0.25, 0.1)
+	got := b.scoreBackend(0.5, 3, 0.25, 0.1)
 	want := 10 + (0.5 * 100) + (3 * 2) + (0.25 * 20) + (0.1 * 5)
 	if got != want {
 		t.Fatalf("predict mismatch: got %v want %v", got, want)
@@ -59,8 +59,10 @@ func TestChooseSelectsLowestPredictedLatency(t *testing.T) {
 	b.metrics["slow"] = &BackendMetrics{CPU: 0.8, QueueDepth: 9, Memory: 0.8, Storage: 0.8}
 	b.mu.Unlock()
 
-	chosen := b.choose()
-	if chosen == nil {
+	b.SetMode("ai")
+
+	chosen, decision := b.choose()
+	if chosen == nil || decision == nil {
 		t.Fatal("expected backend choice, got nil")
 	}
 	if chosen.Name != "fast" {
