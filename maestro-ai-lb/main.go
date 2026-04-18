@@ -87,4 +87,9 @@ func main() {
 	}
 	log.Printf("maestro load balancer listening on %s", addr)
 	log.Fatal(http.ListenAndServe(addr, CORS(mux)))
+
+	mux.HandleFunc("GET /health", func(w http.ResponseWriter, r *http.Request) {
+    w.WriteHeader(http.StatusOK)
+    w.Write([]byte("OK"))
+})
 }
