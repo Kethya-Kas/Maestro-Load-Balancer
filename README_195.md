@@ -37,7 +37,8 @@ Maestro AI collects live telemetry (CPU, memory, queue depth, storage) from each
 
 ## Demo
 
-Youtube: https://youtu.be/Ny37hs9TMic
+- **Live Dashboard:** https://frontend-three-omega-95.vercel.app
+- **YouTube:** https://youtu.be/Ny37hs9TMic
 
 ---
 
@@ -49,7 +50,7 @@ Youtube: https://youtu.be/Ny37hs9TMic
 | Backend / Load Balancer | Go (net/http, gorilla/websocket) |
 | ML Pipeline | Python, scikit-learn (training); Go (inference) |
 | Backend Servers | Docker containers (configurable) |
-| Deployment | Local development (Docker Compose) |
+| Deployment | Frontend: Vercel · Backend: Docker Compose (local) |
 
 ---
 
