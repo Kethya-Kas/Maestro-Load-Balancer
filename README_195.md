@@ -24,7 +24,7 @@ Traditional load balancers use static algorithms (round-robin, least-connections
 
 ## Solution
 
-Maestro AI collects live telemetry (CPU, memory, queue depth, storage) from each backend and feeds it into a lightweight ML model that predicts per-backend response latency. Every incoming request is routed to the backend with the lowest predicted latency, and actual latency is recorded to continuously evaluate model accuracy.
+Maestro AI collects live telemetry (CPU, memory, queue depth, storage) from each backend and feeds it into a lightweight ML model that predicts per-backend response latency. Every incoming request is routed to the backend with the lowest predicted latency, and the actual latency is recorded to continuously evaluate the model's accuracy.
 
 ### Key Features
 
@@ -38,6 +38,7 @@ Maestro AI collects live telemetry (CPU, memory, queue depth, storage) from each
 ## Demo
 
 - **Live Dashboard:** https://frontend-three-omega-95.vercel.app
+- **Live Backend Server:** http://163.192.57.198:8080/
 - **YouTube:** https://youtu.be/Ny37hs9TMic
 
 ---
@@ -50,7 +51,7 @@ Maestro AI collects live telemetry (CPU, memory, queue depth, storage) from each
 | Backend / Load Balancer | Go (net/http, gorilla/websocket) |
 | ML Pipeline | Python, scikit-learn (training); Go (inference) |
 | Backend Servers | Docker containers (configurable) |
-| Deployment | Frontend: Vercel · Backend: Docker Compose (local) |
+| Deployment | Frontend: Vercel · Backend: Docker Compose (Oracle) |
 
 ---
 
